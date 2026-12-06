@@ -30,7 +30,6 @@ const TableWrap = ({ children }) => (
   </div>
 );
 
-// NEW: Modal Component
 const Modal = ({ isOpen, onClose, title, children, maxWidth = '600px' }) => {
   if (!isOpen) return null;
   return (
@@ -48,7 +47,6 @@ const Modal = ({ isOpen, onClose, title, children, maxWidth = '600px' }) => {
   );
 };
 
-// NEW: Pagination Component
 const Pagination = ({ currentPage, totalItems, itemsPerPage, onPageChange }) => {
   const totalPages = Math.ceil(totalItems / itemsPerPage) || 1;
   if (totalPages <= 1) return null;
@@ -296,6 +294,15 @@ export default function App() {
     return a.author_id === session?.user?.id;
   });
 
+  // TABS DEFINITION
+  const allTabs = [
+    { key: 'lessons', label: 'Lessons', icon: '📚', roles: ['admin', 'a1_editor'] },
+    { key: 'activities', label: 'Activities', icon: '✏️', roles: ['admin', 'a1_editor'] },
+    { key: 'articles', label: 'Articles', icon: '📰', roles: ['admin', 'news_editor'] },
+    { key: 'users', label: 'Users', icon: '👥', roles: ['admin'] },
+  ];
+  const visibleTabs = allTabs.filter(t => t.roles.includes(userRole));
+
   // --- LOGIN SCREEN ---
   if (!session) {
     return (
@@ -320,9 +327,9 @@ export default function App() {
         <div style={{ width: '250px', backgroundColor: '#0F172A', color: 'white', padding: '30px 20px', display: 'flex', flexDirection: 'column', position: 'sticky', top: 0, height: '100vh', boxSizing: 'border-box', flexShrink: 0 }}>
           <h1 style={{ fontSize: '24px', fontWeight: '900', marginBottom: '40px', letterSpacing: '-1px' }}>Jarmalka CMS</h1>
           <div style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
-            {['lessons', 'activities', 'articles', 'users'].map(tab => (
-              <button key={tab} onClick={() => setActiveTab(tab)} style={{ padding: '12px', borderRadius: '8px', background: activeTab === tab ? '#6366F1' : 'transparent', color: 'white', border: 'none', textAlign: 'left', fontWeight: 'bold', cursor: 'pointer', fontSize: '15px', textTransform: 'capitalize' }}>
-                {tab === 'lessons' ? '📚 Lessons' : tab === 'activities' ? '✏️ Activities' : tab === 'articles' ? '📰 Articles' : '👥 Users'}
+            {visibleTabs.map(tab => (
+              <button key={tab.key} onClick={() => setActiveTab(tab.key)} style={{ padding: '12px', borderRadius: '8px', background: activeTab === tab.key ? '#6366F1' : 'transparent', color: 'white', border: 'none', textAlign: 'left', fontWeight: 'bold', cursor: 'pointer', fontSize: '15px' }}>
+                {tab.icon} {tab.label}
               </button>
             ))}
           </div>
@@ -334,17 +341,34 @@ export default function App() {
         </div>
       )}
 
-      {/* MOBILE HEADER & NAV (Simplified) */}
+      {/* MOBILE HEADER & NAVIGATION */}
       {isMobile && (
-        <div style={{ position: 'fixed', top: 0, left: 0, right: 0, height: '60px', backgroundColor: '#0F172A', color: 'white', display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '0 16px', zIndex: 100, boxSizing: 'border-box' }}>
-          <h1 style={{ fontSize: '18px', fontWeight: '900', margin: 0 }}>Jarmalka CMS</h1>
-          <button onClick={() => supabase.auth.signOut()} style={{ padding: '8px 12px', background: '#F43F5E', color: 'white', border: 'none', borderRadius: '8px', fontSize: '12px', fontWeight: 'bold' }}>Logout</button>
-        </div>
+        <>
+          <div style={{ position: 'fixed', top: 0, left: 0, right: 0, height: '60px', backgroundColor: '#0F172A', color: 'white', display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '0 16px', zIndex: 100, boxSizing: 'border-box' }}>
+            <h1 style={{ fontSize: '18px', fontWeight: '900', margin: 0 }}>Jarmalka CMS</h1>
+            <button onClick={() => supabase.auth.signOut()} style={{ padding: '8px 12px', background: '#F43F5E', color: 'white', border: 'none', borderRadius: '8px', fontSize: '12px', fontWeight: 'bold' }}>Logout</button>
+          </div>
+          
+          {/* NEW: MOBILE TAB BAR */}
+          <div style={{ position: 'fixed', top: '60px', left: 0, right: 0, height: '50px', backgroundColor: '#1E293B', display: 'flex', alignItems: 'center', padding: '0 10px', gap: '10px', overflowX: 'auto', zIndex: 99, borderBottom: '1px solid #334155', boxSizing: 'border-box' }}>
+            {visibleTabs.map(tab => (
+              <button key={tab.key} onClick={() => setActiveTab(tab.key)} style={{ padding: '8px 16px', borderRadius: '20px', background: activeTab === tab.key ? '#6366F1' : 'transparent', color: activeTab === tab.key ? 'white' : '#94A3B8', border: 'none', fontWeight: 'bold', fontSize: '13px', whiteSpace: 'nowrap', cursor: 'pointer' }}>
+                {tab.icon} {tab.label}
+              </button>
+            ))}
+          </div>
+        </>
       )}
 
       {/* MAIN CONTENT AREA */}
-      <div style={{ flex: 1, padding: isMobile ? '76px 16px 30px 16px' : '40px', overflowY: 'auto', boxSizing: 'border-box', minWidth: 0 }}>
+      <div style={{ flex: 1, padding: isMobile ? '126px 16px 30px 16px' : '40px', overflowY: 'auto', boxSizing: 'border-box', minWidth: 0 }}>
         
+        {!visibleTabs.some(t => t.key === activeTab) && (
+          <div style={{ display: 'flex', justifyContent: 'center', alignItems: 'center', height: '60vh' }}>
+            <h2 style={{ color: '#F43F5E', fontSize: '22px', fontWeight: 'bold' }}>Access Denied</h2>
+          </div>
+        )}
+
         {/* LESSONS TAB */}
         {activeTab === 'lessons' && (
           <div style={{ maxWidth: '1000px', margin: '0 auto' }}>
@@ -534,10 +558,8 @@ export default function App() {
 
       {/* --- MODALS --- */}
       
-      {/* LESSON MODAL (Master-Detail) */}
       <Modal isOpen={isLessonModalOpen} onClose={() => setIsLessonModalOpen(false)} title={editingLesson ? `Edit: ${editingLesson.title_so}` : 'Create New Lesson'} maxWidth="800px">
         {!editingLesson ? (
-          // CREATE FORM
           <form onSubmit={handleCreateLesson}>
             <Input placeholder="ID (e.g., a1-01-vacation)" value={newLesson.id} onChange={(e) => setNewLesson({...newLesson, id: e.target.value})} required />
             <div style={{ display: 'flex', gap: '15px' }}>
@@ -556,7 +578,6 @@ export default function App() {
             <Button type="submit" variant="success" style={{ width: '100%' }}>Create Lesson</Button>
           </form>
         ) : (
-          // EDIT & MANAGE ACTIVITIES VIEW
           <div>
             <div style={{ backgroundColor: '#F8FAFC', padding: '15px', borderRadius: '12px', marginBottom: '20px' }}>
               <h4 style={{ margin: '0 0 10px 0' }}>Lesson Details</h4>
@@ -591,7 +612,6 @@ export default function App() {
         )}
       </Modal>
 
-      {/* ACTIVITY MODAL */}
       <Modal isOpen={isActivityModalOpen} onClose={() => setIsActivityModalOpen(false)} title={editingActivity ? 'Edit Activity' : 'Create New Activity'} maxWidth="700px">
         <form onSubmit={editingActivity ? handleUpdateActivity : handleCreateActivity}>
           {!editingActivity && (
@@ -636,7 +656,6 @@ export default function App() {
         </form>
       </Modal>
 
-      {/* ARTICLE MODAL */}
       <Modal isOpen={isArticleModalOpen} onClose={() => setIsArticleModalOpen(false)} title={editingArticle ? 'Edit Article' : 'Create New Article'} maxWidth="800px">
         <form onSubmit={editingArticle ? handleUpdateArticle : handleCreateArticle}>
           <Input placeholder="Title (Somali)" value={editingArticle ? editingArticle.title_so : newArticle.title_so} onChange={(e) => editingArticle ? setEditingArticle({...editingArticle, title_so: e.target.value}) : setNewArticle({...newArticle, title_so: e.target.value})} required />
