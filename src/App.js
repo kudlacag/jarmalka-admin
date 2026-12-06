@@ -24,7 +24,6 @@ const Button = ({ children, onClick, type = 'button', variant = 'primary', style
   return <button type={type} onClick={onClick} style={{ ...base, ...variants[variant], ...style }}>{children}</button>;
 };
 
-// Helper: scrollable table wrapper for mobile
 const TableWrap = ({ children }) => (
   <div style={{ overflowX: 'auto', WebkitOverflowScrolling: 'touch' }}>
     {children}
@@ -42,8 +41,15 @@ export default function App() {
   const [password, setPassword] = useState('');
   const [error, setError] = useState('');
 
-  // Data States
+  // --- USERS TAB SPECIFIC STATES ---
   const [users, setUsers] = useState([]);
+  const [userSearch, setUserSearch] = useState('');
+  const [userPage, setUserPage] = useState(0);
+  const [userTotal, setUserTotal] = useState(0);
+  const [isUsersLoading, setIsUsersLoading] = useState(false);
+  const usersPerPage = 20;
+
+  // Data States
   const [lessons, setLessons] = useState([]);
   const [activities, setActivities] = useState([]);
   const [articles, setArticles] = useState([]);
@@ -62,11 +68,11 @@ export default function App() {
   const [newPrompt, setNewPrompt] = useState('');
   const [newCorrectAnswer, setNewCorrectAnswer] = useState('');
   const [newOptions, setNewOptions] = useState('');
-  const [newLesson, setNewLesson] = useState({ id: '', level: 'a1', unit: 1, title_so: '', title_de: '', is_premium: false, author_id: '' });
+  const [newLesson, setNewLesson] = useState({ id: '', level: 'a1', unit: 1, title_so: '', title_de: '', grammar_notes: '', is_premium: false, author_id: '' });
 
   // Activity States
   const [editingActivity, setEditingActivity] = useState(null);
-  const [newActivity, setNewActivity] = useState({ lesson_id: '', type: 'reading', title_so: '', title_de: '', content_so: '', content_de: '', image_url: '', audio_url: '' });
+  const [newActivity, setNewActivity] = useState({ lesson_id: '', type: 'reading', title_so: '', title_de: '', content_so: '', content_de: '', image_url: '' });
   const [wordBank, setWordBank] = useState('');
   const [fbSentence, setFbSentence] = useState('');
   const [fbAnswer, setFbAnswer] = useState('');
@@ -77,8 +83,9 @@ export default function App() {
   const [editFbSentence, setEditFbSentence] = useState('');
   const [editFbAnswer, setEditFbAnswer] = useState('');
 
-  // Article States
+  // --- ARTICLE STATES ---
   const [newArticle, setNewArticle] = useState({ title_so: '', title_de: '', body_so: '', body_de: '', author_id: '' });
+  const [editingArticle, setEditingArticle] = useState(null); // NEW: State for editing articles
   const [imageFile, setImageFile] = useState(null);
   const [uploading, setUploading] = useState(false);
 
@@ -117,11 +124,45 @@ export default function App() {
     }
   }, [session, activeTab, userRole]);
 
+  useEffect(() => {
+    if (userRole === 'admin') fetchUsers();
+  }, [userSearch, userPage]);
+
   // --- FETCH FUNCTIONS ---
-  async function fetchUsers() { const { data } = await supabase.rpc('get_admin_users'); if (data) setUsers(data); }
+  async function fetchUsers() {
+    setIsUsersLoading(true);
+    const offset = userPage * usersPerPage;
+    
+    const { data } = await supabase.rpc('get_admin_users', {
+      search_term: userSearch,
+      limit_val: usersPerPage,
+      offset_val: offset
+    });
+    if (data) setUsers(data);
+
+    const { data: countData } = await supabase.rpc('get_admin_users_count', { search_term: userSearch });
+    if (countData) setUserTotal(countData);
+
+    setIsUsersLoading(false);
+  }
+
   async function fetchLessons() { const { data } = await supabase.from('lessons').select('*').order('level').order('unit'); if (data) setLessons(data); }
   async function fetchActivities() { const { data } = await supabase.from('activities').select('*'); if (data) setActivities(data); }
   async function fetchArticles() { const { data } = await supabase.from('articles').select('*').order('created_at', { ascending: false }); if (data) setArticles(data); }
+
+  // --- TTS PREVIEW ---
+  function previewTTS(text) {
+    if (!text) return alert("Fadlan qor qoraalka Jarmalka marka hore (Please write German text first).");
+    if ('speechSynthesis' in window) {
+      window.speechSynthesis.cancel();
+      const utterance = new SpeechSynthesisUtterance(text);
+      utterance.lang = 'de-DE';
+      utterance.rate = 0.9;
+      window.speechSynthesis.speak(utterance);
+    } else {
+      alert("Your browser does not support Text-to-Speech.");
+    }
+  }
 
   // --- ROLE MANAGEMENT ---
   async function updateUserRole(userId, newRole) {
@@ -130,13 +171,10 @@ export default function App() {
     else alert("Error updating role: " + error.message);
   }
 
-    async function togglePremium(userId, currentStatus) {
+  async function togglePremium(userId, currentStatus) {
     const { error } = await supabase.from('user_stats').update({ is_premium: !currentStatus }).eq('user_id', userId);
-    if (!error) {
-      fetchUsers();
-    } else {
-      alert("Error updating premium: " + error.message);
-    }
+    if (!error) fetchUsers();
+    else alert("Error updating premium: " + error.message);
   }
 
   // --- LESSON FUNCTIONS ---
@@ -145,12 +183,12 @@ export default function App() {
     if (userRole === 'a1_editor' && lessonLevelFilter !== 'A1') {
       return alert("You only have permission to create A1 lessons.");
     }
-    // THE FIX: Trim all text inputs
     const cleanLesson = {
       ...newLesson,
       id: newLesson.id.trim(),
       title_so: newLesson.title_so.trim(),
       title_de: newLesson.title_de.trim(),
+      grammar_notes: newLesson.grammar_notes ? newLesson.grammar_notes.trim() : '',
       level: lessonLevelFilter.toLowerCase(),
       author_id: session?.user?.id
     };
@@ -158,7 +196,7 @@ export default function App() {
     const { error } = await supabase.from('lessons').insert(cleanLesson);
     if (!error) {
       alert("Lesson created!");
-      setNewLesson({ id: '', level: 'a1', unit: 1, title_so: '', title_de: '', is_premium: false, author_id: '' });
+      setNewLesson({ id: '', level: 'a1', unit: 1, title_so: '', title_de: '', grammar_notes: '', is_premium: false, author_id: '' });
       fetchLessons();
     } else alert("Error: " + error.message);
   }
@@ -174,10 +212,10 @@ export default function App() {
   }
 
   async function handleSaveLesson() {
-    // THE FIX: Trim on update
     await supabase.from('lessons').update({ 
       title_so: editingLesson.title_so.trim(), 
       title_de: editingLesson.title_de.trim(), 
+      grammar_notes: editingLesson.grammar_notes ? editingLesson.grammar_notes.trim() : '',
       unit: editingLesson.unit, 
       is_premium: editingLesson.is_premium 
     }).eq('id', editingLesson.id);
@@ -187,7 +225,6 @@ export default function App() {
 
   async function handleAddVocab(e) {
     e.preventDefault();
-    // THE FIX: Trim the German and Somali words
     const { data } = await supabase.from('vocabulary').insert({ 
       lesson_id: editingLesson.id, 
       de: newDe.trim(), 
@@ -196,13 +233,12 @@ export default function App() {
     
     if (data) { setVocabulary([...vocabulary, data[0]]); setNewDe(''); setNewSo(''); }
   }
+  
   async function handleDeleteVocab(id) { await supabase.from('vocabulary').delete().eq('id', id); setVocabulary(vocabulary.filter(v => v.id !== id)); }
   
   async function handleAddExercise(e) {
     e.preventDefault();
-    // THE FIX: Trim the prompt, answer, and each option
     const cleanOptions = newOptions.split(',').map(s => s.trim()).filter(s => s !== '');
-    
     const { data } = await supabase.from('exercises').insert({ 
       lesson_id: editingLesson.id, 
       type: 'sentence_build', 
@@ -213,23 +249,15 @@ export default function App() {
     
     if (data) { setExercises([...exercises, data[0]]); setNewPrompt(''); setNewCorrectAnswer(''); setNewOptions(''); }
   } 
+  
   async function handleDeleteExercise(id) { await supabase.from('exercises').delete().eq('id', id); setExercises(exercises.filter(e => e.id !== id)); }
 
   // --- ACTIVITY FUNCTIONS ---
   async function handleCreateActivity(e) {
     e.preventDefault();
-    
-    // THE FIX: Trim word bank and sentences
     let finalQuestions = newActivity.type === 'fill_blank' 
-      ? { 
-          wordBank: wordBank.split(',').map(w => w.trim()).filter(w => w !== ''), 
-          sentences: fillBlankQuestions.map(q => ({ text: q.text.trim(), answer: q.answer.trim() })) 
-        } 
-      : activityQuestions.map(q => ({ 
-          question: q.question.trim(), 
-          options: q.options.map(o => o.trim()), 
-          answer: q.answer.trim() 
-        }));
+      ? { wordBank: wordBank.split(',').map(w => w.trim()).filter(w => w !== ''), sentences: fillBlankQuestions.map(q => ({ text: q.text.trim(), answer: q.answer.trim() })) } 
+      : activityQuestions.map(q => ({ question: q.question.trim(), options: q.options.map(o => o.trim()), answer: q.answer.trim() }));
 
     const cleanActivity = {
       ...newActivity,
@@ -243,22 +271,19 @@ export default function App() {
     const { error } = await supabase.from('activities').insert(cleanActivity);
     if (!error) {
       alert("Activity published!");
-      setNewActivity({ lesson_id: '', type: 'reading', title_so: '', title_de: '', content_so: '', content_de: '', image_url: '', audio_url: '' });
+      setNewActivity({ lesson_id: '', type: 'reading', title_so: '', title_de: '', content_so: '', content_de: '', image_url: '' });
       setActivityQuestions([]); setFillBlankQuestions([]); setWordBank(''); fetchActivities();
     } else alert("Error: " + error.message);
   }
- 
 
   async function handleUpdateActivity() {
     if (!editingActivity) return;
-    // THE FIX: Trim on update
     const { error } = await supabase.from('activities').update({ 
       title_so: editingActivity.title_so.trim(), 
       title_de: editingActivity.title_de.trim(), 
       content_so: editingActivity.content_so.trim(), 
       content_de: editingActivity.content_de.trim(), 
       image_url: editingActivity.image_url, 
-      audio_url: editingActivity.audio_url, 
       questions: editingActivity.questions 
     }).eq('id', editingActivity.id);
     
@@ -272,35 +297,25 @@ export default function App() {
 
   function handleAddQuestion(e) {
     e.preventDefault();
-    // THE FIX: Trim when adding a new question
-    setActivityQuestions([...activityQuestions, { 
-      question: newQ.question.trim(), 
-      options: newQ.options.split(',').map(s => s.trim()).filter(s => s !== ''), 
-      answer: newQ.answer.trim() 
-    }]);
+    setActivityQuestions([...activityQuestions, { question: newQ.question.trim(), options: newQ.options.split(',').map(s => s.trim()).filter(s => s !== ''), answer: newQ.answer.trim() }]);
     setNewQ({ question: '', options: '', answer: '' });
   }
 
-
   function handleAddEditQuestion(e) {
     e.preventDefault();
-    // THE FIX: Trim when editing
-    setEditingActivity({ ...editingActivity, questions: [...(editingActivity.questions || []), { 
-      question: editNewQ.question.trim(), 
-      options: editNewQ.options.split(',').map(s => s.trim()).filter(s => s !== ''), 
-      answer: editNewQ.answer.trim() 
-    }] });
+    setEditingActivity({ ...editingActivity, questions: [...(editingActivity.questions || []), { question: editNewQ.question.trim(), options: editNewQ.options.split(',').map(s => s.trim()).filter(s => s !== ''), answer: editNewQ.answer.trim() }] });
     setEditNewQ({ question: '', options: '', answer: '' });
   }
+  
   function handleDeleteEditQuestion(index) { let n = [...editingActivity.questions]; n.splice(index, 1); setEditingActivity({ ...editingActivity, questions: n }); }
   
   function handleAddEditFbSentence(e) {
     e.preventDefault(); if(!editFbSentence.trim() || !editFbAnswer.trim()) return;
-    // THE FIX: Trim sentences
     const curr = editingActivity.questions || { wordBank: [], sentences: [] };
     setEditingActivity({ ...editingActivity, questions: { ...curr, sentences: [...(curr.sentences || []), { text: editFbSentence.trim(), answer: editFbAnswer.trim() }] } });
     setEditFbSentence(''); setEditFbAnswer('');
   }
+  
   function handleDeleteEditFbSentence(index) { 
     let curr = { ...editingActivity.questions }; let n = [...curr.sentences]; n.splice(index, 1); curr.sentences = n;
     setEditingActivity({ ...editingActivity, questions: curr });
@@ -315,7 +330,6 @@ export default function App() {
       if (!error) { const { data: { publicUrl } } = supabase.storage.from('article-images').getPublicUrl(fileName); imageUrl = publicUrl; }
     }
     
-    // THE FIX: Trim article text
     const cleanArticle = {
       title_so: newArticle.title_so.trim(),
       title_de: newArticle.title_de.trim(),
@@ -329,6 +343,43 @@ export default function App() {
     if (!error) { alert("Article published!"); setNewArticle({ title_so: '', title_de: '', body_so: '', body_de: '', author_id: '' }); setImageFile(null); fetchArticles(); }
     setUploading(false);
   }
+
+  // --- NEW: UPDATE ARTICLE FUNCTION ---
+  async function handleUpdateArticle(e) {
+    e.preventDefault();
+    if (!editingArticle) return;
+    setUploading(true);
+    
+    let imageUrl = editingArticle.image_url || '';
+    
+    // Only upload if a new image was selected
+    if (imageFile) {
+      const fileName = `${Date.now()}.${imageFile.name.split('.').pop()}`;
+      const { error } = await supabase.storage.from('article-images').upload(fileName, imageFile);
+      if (!error) { const { data: { publicUrl } } = supabase.storage.from('article-images').getPublicUrl(fileName); imageUrl = publicUrl; }
+    }
+
+    const cleanArticle = {
+      title_so: editingArticle.title_so.trim(),
+      title_de: editingArticle.title_de.trim(),
+      body_so: editingArticle.body_so.trim(),
+      body_de: editingArticle.body_de.trim(),
+      image_url: imageUrl,
+    };
+
+    const { error } = await supabase.from('articles').update(cleanArticle).eq('id', editingArticle.id);
+    
+    if (!error) {
+      alert("Article updated successfully!");
+      setEditingArticle(null);
+      setImageFile(null);
+      fetchArticles();
+    } else {
+      alert("Error updating article: " + error.message);
+    }
+    setUploading(false);
+  }
+  
   async function handleDeleteArticle(id) {
     if (!window.confirm("Delete this article?")) return;
     await supabase.from('articles').delete().eq('id', id); fetchArticles();
@@ -349,7 +400,7 @@ export default function App() {
 
   const groupedActivities = activities.reduce((acc, act) => { if (!acc[act.lesson_id]) acc[act.lesson_id] = []; acc[act.lesson_id].push(act); return acc; }, {});
 
-  // Tab definitions (used for both sidebar and mobile bottom nav)
+  // Tab definitions
   const allTabs = [
     { key: 'users', label: 'Users', icon: '👥', roles: ['admin'] },
     { key: 'lessons', label: 'Lessons', icon: '📚', roles: ['admin', 'a1_editor'] },
@@ -382,7 +433,7 @@ export default function App() {
 
     return (
       <div style={{ padding: isMobile ? '20px' : '40px', backgroundColor: '#F8FAFC', minHeight: '100vh', fontFamily: 'system-ui, sans-serif', boxSizing: 'border-box' }}>
-        <button onClick={() => setEditingLesson(null)} style={{ marginBottom: '20px', padding: '10px 16px', cursor: 'pointer', borderRadius: '8px', border: '1px solid #E2E8F0', backgroundColor: '#FFF', fontWeight: '600', fontSize: '14px' }}>← Back</button>
+        <button onClick={() => setEditingLesson(null)} style={{ marginBottom: '20px', padding: '10px 16px', cursor: 'pointer', borderRadius: '8px', border: '1px solid #E2E8F0', backgroundColor: '#FFF', fontWeight: '600', fontSize: '14px' }}>← Back to Dashboard</button>
         
         <Card style={{ marginBottom: '20px' }}>
           <h2 style={{ margin: '0 0 20px 0', fontSize: isMobile ? '20px' : '24px', color: '#0F172A', wordBreak: 'break-word' }}>Edit: {editingLesson.id}</h2>
@@ -390,10 +441,14 @@ export default function App() {
             <div style={{ flex: 1, width: isMobile ? '100%' : 'auto', minWidth: '80px' }}><label style={{ fontWeight: '600', fontSize: '13px', marginBottom: '6px', display: 'block' }}>Unit</label><Input type="number" value={editingLesson.unit} onChange={(e) => setEditingLesson({...editingLesson, unit: parseInt(e.target.value)})} /></div>
             <div style={{ flex: 2, width: isMobile ? '100%' : 'auto' }}><label style={{ fontWeight: '600', fontSize: '13px', marginBottom: '6px', display: 'block' }}>Title (Somali)</label><Input type="text" value={editingLesson.title_so} onChange={(e) => setEditingLesson({...editingLesson, title_so: e.target.value})} /></div>
             <div style={{ flex: 2, width: isMobile ? '100%' : 'auto' }}><label style={{ fontWeight: '600', fontSize: '13px', marginBottom: '6px', display: 'block' }}>Title (German)</label><Input type="text" value={editingLesson.title_de} onChange={(e) => setEditingLesson({...editingLesson, title_de: e.target.value})} /></div>
-            <div style={{ display: 'flex', alignItems: 'center', gap: '10px', paddingBottom: isMobile ? '0' : '12px' }}>
-              <input type="checkbox" checked={editingLesson.is_premium} onChange={(e) => setEditingLesson({...editingLesson, is_premium: e.target.checked})} style={{ width: '20px', height: '20px' }} />
-              <label style={{ fontWeight: '700', color: '#6366F1' }}>Premium</label>
-            </div>
+          </div>
+          <div style={{ marginTop: '15px' }}>
+            <label style={{ fontWeight: '600', fontSize: '13px', marginBottom: '6px', display: 'block' }}>Grammar Notes (Explains the rule to the user)</label>
+            <textarea value={editingLesson.grammar_notes || ''} onChange={(e) => setEditingLesson({...editingLesson, grammar_notes: e.target.value})} style={{ width: '100%', padding: '12px', borderRadius: '10px', border: '1px solid #E2E8F0', minHeight: '60px', backgroundColor: '#F8FAFC', fontSize: '15px', fontFamily: 'inherit', boxSizing: 'border-box' }} placeholder="e.g., In German, the verb always comes second in a main clause." />
+          </div>
+          <div style={{ display: 'flex', alignItems: 'center', gap: '10px', marginTop: '20px' }}>
+            <input type="checkbox" checked={editingLesson.is_premium} onChange={(e) => setEditingLesson({...editingLesson, is_premium: e.target.checked})} style={{ width: '20px', height: '20px' }} />
+            <label style={{ fontWeight: '700', color: '#6366F1' }}>Premium Lesson</label>
           </div>
           <Button onClick={handleSaveLesson} style={{ marginTop: '20px', width: isMobile ? '100%' : 'auto' }}>Save Details</Button>
         </Card>
@@ -448,9 +503,9 @@ export default function App() {
   return (
     <div style={{ display: 'flex', minHeight: '100vh', backgroundColor: '#F8FAFC', fontFamily: 'system-ui, sans-serif' }}>
       
-      {/* DESKTOP SIDEBAR (hidden on mobile) */}
+      {/* DESKTOP SIDEBAR */}
       {!isMobile && (
-        <div style={{ width: '250px', backgroundColor: '#0F172A', color: 'white', padding: '30px 20px', display: 'flex', flexDirection: 'column', position: 'sticky', top: 0, height: '100vh', boxSizing: 'border-box' }}>
+        <div style={{ width: '250px', backgroundColor: '#0F172A', color: 'white', padding: '30px 20px', display: 'flex', flexDirection: 'column', position: 'sticky', top: 0, height: '100vh', boxSizing: 'border-box', flexShrink: 0 }}>
           <h1 style={{ fontSize: '24px', fontWeight: '900', marginBottom: '40px', letterSpacing: '-1px' }}>Jarmalka CMS</h1>
           
           <div style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
@@ -486,15 +541,7 @@ export default function App() {
           {visibleTabs.map(tab => {
             const active = activeTab === tab.key;
             return (
-              <button
-                key={tab.key}
-                onClick={() => setActiveTab(tab.key)}
-                style={{
-                  display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center',
-                  background: 'none', border: 'none', cursor: 'pointer', flex: 1, height: '100%',
-                  color: active ? '#6366F1' : '#94A3B8', gap: '4px', padding: '8px 4px', boxSizing: 'border-box',
-                }}
-              >
+              <button key={tab.key} onClick={() => setActiveTab(tab.key)} style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', background: 'none', border: 'none', cursor: 'pointer', flex: 1, height: '100%', color: active ? '#6366F1' : '#94A3B8', gap: '4px', padding: '8px 4px', boxSizing: 'border-box' }}>
                 <span style={{ fontSize: '22px', filter: active ? 'none' : 'grayscale(0.7) opacity(0.7)' }}>{tab.icon}</span>
                 <span style={{ fontSize: '11px', fontWeight: active ? '900' : '600' }}>{tab.label}</span>
               </button>
@@ -504,15 +551,8 @@ export default function App() {
       )}
 
       {/* MAIN CONTENT */}
-      <div style={{ 
-        flex: 1, 
-        padding: isMobile ? '76px 16px 90px 16px' : '40px', 
-        overflowY: 'auto', 
-        boxSizing: 'border-box',
-        minWidth: 0,
-      }}>
+      <div style={{ flex: 1, padding: isMobile ? '76px 16px 90px 16px' : '40px', overflowY: 'auto', boxSizing: 'border-box', minWidth: 0 }}>
         
-        {/* ACCESS DENIED CHECK */}
         {!visibleTabs.some(t => t.key === activeTab) && (
           <div style={{ display: 'flex', justifyContent: 'center', alignItems: 'center', height: '60vh' }}>
             <h2 style={{ color: '#F43F5E', fontSize: '22px', fontWeight: 'bold' }}>Access Denied</h2>
@@ -521,73 +561,102 @@ export default function App() {
 
         {/* USERS TAB */}
         {activeTab === 'users' && userRole === 'admin' && (
-               <Card>
-            <h2 style={{ margin: '0 0 20px 0', fontSize: isMobile ? '20px' : '24px' }}>User Management</h2>
-            <TableWrap>
-              <table style={{ width: '100%', borderCollapse: 'collapse', minWidth: '800px' }}>
-                <thead>
-                  <tr style={{ borderBottom: '2px solid #F1F5F9', textAlign: 'left' }}>
-                    <th style={{ padding: '12px', fontSize: '13px' }}>Email</th>
-                    <th style={{ padding: '12px', fontSize: '13px' }}>XP</th>
-                    <th style={{ padding: '12px', fontSize: '13px' }}>Last Active</th>
-                    <th style={{ padding: '12px', fontSize: '13px' }}>Premium Access</th>
-                    <th style={{ padding: '12px', fontSize: '13px' }}>Role</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {users.map(u => (
-                    <tr key={u.user_id} style={{ borderBottom: '1px solid #F1F5F9' }}>
-                      {/* 1. EMAIL */}
-                      <td style={{ padding: '12px', fontWeight: 'bold', fontSize: '13px', wordBreak: 'break-all' }}>
-                        {u.email}
-                      </td>
-                      
-                      {/* 2. XP */}
-                      <td style={{ padding: '12px', fontWeight: '900', fontSize: '13px', color: '#6366F1' }}>
-                        {u.total_xp}
-                      </td>
+          <div>
+            <div style={{ display: 'grid', gridTemplateColumns: isMobile ? '1fr' : '1fr 1fr', gap: '20px', marginBottom: '20px' }}>
+              <Card style={{ display: 'flex', alignItems: 'center', gap: '20px' }}>
+                <div style={{ fontSize: '40px' }}>👥</div>
+                <div>
+                  <div style={{ fontSize: '14px', color: '#64748B', fontWeight: 'bold' }}>TOTAL REGISTERED USERS</div>
+                  <div style={{ fontSize: '32px', fontWeight: '900', color: '#0F172A' }}>{userTotal}</div>
+                </div>
+              </Card>
+              <Card style={{ display: 'flex', alignItems: 'center', gap: '20px' }}>
+                <div style={{ fontSize: '40px' }}>🔍</div>
+                <div style={{ flex: 1 }}>
+                  <div style={{ fontSize: '14px', color: '#64748B', fontWeight: 'bold', marginBottom: '8px' }}>SEARCH BY EMAIL</div>
+                  <input 
+                    type="text" 
+                    placeholder="e.g., ahmed@gmail.com..." 
+                    value={userSearch}
+                    onChange={(e) => { setUserSearch(e.target.value); setUserPage(0); }} 
+                    style={{ width: '100%', padding: '10px 14px', borderRadius: '8px', border: '1px solid #E2E8F0', fontSize: '15px', boxSizing: 'border-box' }} 
+                  />
+                </div>
+              </Card>
+            </div>
 
-                      {/* 3. LAST ACTIVE */}
-                      <td style={{ padding: '12px', fontSize: '13px', color: '#64748B' }}>
-                        {u.last_active_date ? new Date(u.last_active_date).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' }) : 'Never'}
-                      </td>
-
-                      {/* 4. PREMIUM TOGGLE (The missing button!) */}
-                      <td style={{ padding: '12px' }}>
-                        <Button 
-                          variant={u.is_premium ? 'danger' : 'success'} 
-                          onClick={() => togglePremium(u.user_id, u.is_premium)} 
-                          style={{ padding: '6px 12px', fontSize: '12px', whiteSpace: 'nowrap' }}
-                        >
-                          {u.is_premium ? 'Revoke' : 'Grant Premium'}
-                        </Button>
-                      </td>
-
-                      {/* 5. ROLE DROPDOWN */}
-                      <td style={{ padding: '12px' }}>
-                        <select 
-                          value={u.role || 'user'} 
-                          onChange={(e) => updateUserRole(u.user_id, e.target.value)} 
-                          style={{ padding: '8px', borderRadius: '8px', border: '1px solid #E2E8F0', fontSize: '13px' }}
-                        >
-                          <option value="user">User (App only)</option>
-                          <option value="news_editor">News Editor</option>
-                          <option value="a1_editor">A1 Editor</option>
-                          <option value="admin">Admin</option>
-                        </select>
-                      </td>
+            <Card>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '20px' }}>
+                <h2 style={{ margin: 0, fontSize: isMobile ? '20px' : '24px' }}>User Management</h2>
+                {isUsersLoading && <span style={{ fontSize: '14px', color: '#6366F1' }}>Loading...</span>}
+              </div>
+              
+              <TableWrap>
+                <table style={{ width: '100%', borderCollapse: 'collapse', minWidth: '800px' }}>
+                  <thead>
+                    <tr style={{ borderBottom: '2px solid #F1F5F9', textAlign: 'left' }}>
+                      <th style={{ padding: '12px', fontSize: '13px' }}>Email</th>
+                      <th style={{ padding: '12px', fontSize: '13px' }}>XP</th>
+                      <th style={{ padding: '12px', fontSize: '13px' }}>Last Active</th>
+                      <th style={{ padding: '12px', fontSize: '13px' }}>Premium Access</th>
+                      <th style={{ padding: '12px', fontSize: '13px' }}>Role</th>
                     </tr>
-                  ))}
-                </tbody>
-              </table>
-            </TableWrap>
-          </Card>
+                  </thead>
+                  <tbody>
+                    {users.length === 0 ? (
+                      <tr><td colSpan="5" style={{ textAlign: 'center', padding: '40px', color: '#94A3B8' }}>No users found.</td></tr>
+                    ) : users.map(u => (
+                      <tr key={u.user_id} style={{ borderBottom: '1px solid #F1F5F9' }}>
+                        <td style={{ padding: '12px', fontWeight: 'bold', fontSize: '13px', wordBreak: 'break-all' }}>{u.email}</td>
+                        <td style={{ padding: '12px', fontWeight: '900', fontSize: '13px', color: '#6366F1' }}>{u.total_xp}</td>
+                        <td style={{ padding: '12px', fontSize: '13px', color: '#64748B' }}>{u.last_active_date ? new Date(u.last_active_date).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' }) : 'Never'}</td>
+                        <td style={{ padding: '12px' }}>
+                          <Button variant={u.is_premium ? 'danger' : 'success'} onClick={() => togglePremium(u.user_id, u.is_premium)} style={{ padding: '6px 12px', fontSize: '12px', whiteSpace: 'nowrap' }}>
+                            {u.is_premium ? 'Revoke' : 'Grant Premium'}
+                          </Button>
+                        </td>
+                        <td style={{ padding: '12px' }}>
+                          <select value={u.role || 'user'} onChange={(e) => updateUserRole(u.user_id, e.target.value)} style={{ padding: '8px', borderRadius: '8px', border: '1px solid #E2E8F0', fontSize: '13px' }}>
+                            <option value="user">User (App only)</option>
+                            <option value="news_editor">News Editor</option>
+                            <option value="a1_editor">A1 Editor</option>
+                            <option value="admin">Admin</option>
+                          </select>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </TableWrap>
+
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginTop: '20px', paddingTop: '20px', borderTop: '1px solid #F1F5F9' }}>
+                <Button 
+                  variant="secondary" 
+                  onClick={() => setUserPage(p => Math.max(0, p - 1))} 
+                  disabled={userPage === 0}
+                  style={{ opacity: userPage === 0 ? 0.5 : 1 }}
+                >
+                  ← Previous
+                </Button>
+                <span style={{ fontSize: '14px', fontWeight: 'bold', color: '#64748B' }}>
+                  Page {userPage + 1} of {Math.ceil(userTotal / usersPerPage) || 1}
+                </span>
+                <Button 
+                  variant="secondary" 
+                  onClick={() => setUserPage(p => p + 1)} 
+                  disabled={(userPage + 1) * usersPerPage >= userTotal}
+                  style={{ opacity: (userPage + 1) * usersPerPage >= userTotal ? 0.5 : 1 }}
+                >
+                  Next →
+                </Button>
+              </div>
+            </Card>
+          </div>
         )}
 
         {/* LESSONS TAB */}
         {activeTab === 'lessons' && (userRole === 'admin' || userRole === 'a1_editor') && (
           <div style={{ display: 'flex', flexDirection: 'column', gap: '20px' }}>
-            
             <div style={{ display: 'flex', flexDirection: isMobile ? 'column' : 'row', justifyContent: 'space-between', alignItems: isMobile ? 'stretch' : 'center', gap: '12px' }}>
               <div style={{ display: 'flex', gap: '6px', background: '#F1F5F9', padding: '6px', borderRadius: '12px' }}>
                 {['A1', 'A2', 'B1'].map(level => {
@@ -602,8 +671,8 @@ export default function App() {
               <Input placeholder="🔍 Search lessons..." value={searchQuery} onChange={(e) => setSearchQuery(e.target.value)} style={{ marginBottom: 0, width: isMobile ? '100%' : '300px' }} />
             </div>
 
-            <div style={{ display: 'flex', flexDirection: isMobile ? 'column-reverse' : 'row', gap: '20px' }}>
-              <Card style={{ flex: 2, minWidth: 0 }}>
+            <div style={{ display: 'flex', flexDirection: isMobile ? 'column-reverse' : 'row', gap: '20px', flexWrap: 'wrap' }}>
+              <Card style={{ flex: 2, minWidth: isMobile ? '100%' : '400px' }}>
                 <TableWrap>
                   <table style={{ width: '100%', borderCollapse: 'collapse', minWidth: '420px' }}>
                     <thead><tr style={{ borderBottom: '2px solid #F1F5F9', textAlign: 'left' }}><th style={{ padding: '10px', fontSize: '13px' }}>Unit</th><th style={{ padding: '10px', fontSize: '13px' }}>Title</th><th style={{ padding: '10px', fontSize: '13px' }}>Type</th><th style={{ padding: '10px', fontSize: '13px' }}>Actions</th></tr></thead>
@@ -633,13 +702,21 @@ export default function App() {
                 </TableWrap>
               </Card>
 
-              <Card style={{ flex: 1, height: 'fit-content' }}>
+              <Card style={{ flex: 1, height: 'fit-content', minWidth: isMobile ? '100%' : '300px' }}>
                 <h3 style={{ margin: '0 0 15px 0', fontSize: '17px' }}>Create {lessonLevelFilter} Lesson</h3>
                 <form onSubmit={handleCreateLesson}>
                   <Input placeholder="ID (e.g., a1-01-vacation)" value={newLesson.id} onChange={(e) => setNewLesson({...newLesson, id: e.target.value})} required />
                   <Input type="number" placeholder="Unit Number" value={newLesson.unit} onChange={(e) => setNewLesson({...newLesson, unit: parseInt(e.target.value)})} required />
                   <Input placeholder="Title (Somali)" value={newLesson.title_so} onChange={(e) => setNewLesson({...newLesson, title_so: e.target.value})} required />
                   <Input placeholder="Title (German)" value={newLesson.title_de} onChange={(e) => setNewLesson({...newLesson, title_de: e.target.value})} required />
+                  
+                  <textarea 
+                    placeholder="Grammar Notes (e.g., 'Der' becomes 'Den' in Accusative). This shows up in the app before the lesson." 
+                    value={newLesson.grammar_notes} 
+                    onChange={(e) => setNewLesson({...newLesson, grammar_notes: e.target.value})} 
+                    style={{ padding: '12px', borderRadius: '10px', border: '1px solid #E2E8F0', minHeight: '60px', backgroundColor: '#F8FAFC', fontSize: '15px', fontFamily: 'inherit', boxSizing: 'border-box', marginBottom: '12px', width: '100%' }} 
+                  />
+
                   <div style={{ display: 'flex', alignItems: 'center', gap: '10px', margin: '10px 0' }}>
                     <input type="checkbox" checked={newLesson.is_premium} onChange={(e) => setNewLesson({...newLesson, is_premium: e.target.checked})} style={{ width: '20px', height: '20px' }} />
                     <label style={{ fontSize: '14px' }}>Require Premium</label>
@@ -656,7 +733,7 @@ export default function App() {
           <div style={{ display: 'flex', flexDirection: isMobile ? 'column' : 'row', gap: '20px', flexWrap: 'wrap' }}>
             {!editingActivity && (
               <Card style={{ flex: 1, minWidth: isMobile ? '100%' : '300px', height: 'fit-content' }}>
-                <h3 style={{ margin: '0 0 15px 0', fontSize: '17px' }}>Create Activity</h3>
+                <h3 style={{ margin: '0 0 15px 0', fontSize: '17px' }}>Create A2/B1 Activity</h3>
                 <form onSubmit={handleCreateActivity} style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
                   <select value={newActivity.lesson_id} onChange={(e) => setNewActivity({...newActivity, lesson_id: e.target.value})} required style={{ padding: '12px', borderRadius: '10px', border: '1px solid #E2E8F0', backgroundColor: '#F8FAFC', fontSize: '15px' }}>
                     <option value="">Select Lesson...</option>
@@ -671,8 +748,21 @@ export default function App() {
                   <Input placeholder="Title (Somali)" value={newActivity.title_so} onChange={(e) => setNewActivity({...newActivity, title_so: e.target.value})} required />
                   <Input placeholder="Title (German)" value={newActivity.title_de} onChange={(e) => setNewActivity({...newActivity, title_de: e.target.value})} required />
                   <Input placeholder="Image URL (Optional)" value={newActivity.image_url} onChange={(e) => setNewActivity({...newActivity, image_url: e.target.value})} />
-                  <Input placeholder="Audio URL (Optional)" value={newActivity.audio_url} onChange={(e) => setNewActivity({...newActivity, audio_url: e.target.value})} />
-                  <textarea placeholder="German Content..." value={newActivity.content_de} onChange={(e) => setNewActivity({...newActivity, content_de: e.target.value})} required style={{ padding: '12px', borderRadius: '10px', border: '1px solid #E2E8F0', minHeight: '80px', backgroundColor: '#F8FAFC', fontSize: '15px', fontFamily: 'inherit', boxSizing: 'border-box' }} />
+                  
+                  <div style={{ border: '2px solid #E2E8F0', padding: '15px', borderRadius: '10px', backgroundColor: '#F8FAFC' }}>
+                    <label style={{ fontWeight: 'bold', fontSize: '14px', marginBottom: '8px', display: 'block' }}>German Content (For TTS):</label>
+                    <textarea 
+                      placeholder="Write the German text here. The app will read this aloud..." 
+                      value={newActivity.content_de} 
+                      onChange={(e) => setNewActivity({...newActivity, content_de: e.target.value})} 
+                      required 
+                      style={{ width: '100%', padding: '10px', borderRadius: '8px', border: '1px solid #CBD5E1', minHeight: '100px', marginBottom: '10px', fontFamily: 'inherit', boxSizing: 'border-box' }} 
+                    />
+                    <Button type="button" variant="primary" onClick={() => previewTTS(newActivity.content_de)} style={{ backgroundColor: '#1CB0F6', width: '100%' }}>
+                      🔊 Listen to German Text (TTS)
+                    </Button>
+                  </div>
+
                   <textarea placeholder="Somali Translation..." value={newActivity.content_so} onChange={(e) => setNewActivity({...newActivity, content_so: e.target.value})} required style={{ padding: '12px', borderRadius: '10px', border: '1px solid #E2E8F0', minHeight: '80px', backgroundColor: '#F8FAFC', fontSize: '15px', fontFamily: 'inherit', boxSizing: 'border-box' }} />
 
                   {newActivity.type === 'fill_blank' ? (
@@ -700,15 +790,22 @@ export default function App() {
             <Card style={{ flex: 1, minWidth: isMobile ? '100%' : '300px' }}>
               {editingActivity ? (
                 <div>
-                  <button onClick={() => setEditingActivity(null)} style={{ marginBottom: '20px', padding: '10px 16px', cursor: 'pointer', borderRadius: '8px', border: '1px solid #E2E8F0', backgroundColor: '#FFF', fontWeight: '600', fontSize: '14px' }}>← Back</button>
+                  <button onClick={() => setEditingActivity(null)} style={{ marginBottom: '20px', padding: '10px 16px', cursor: 'pointer', borderRadius: '8px', border: '1px solid #E2E8F0', backgroundColor: '#FFF', fontWeight: '600', fontSize: '14px' }}>← Back to List</button>
                   <h3 style={{ margin: '0 0 20px 0', fontSize: '17px' }}>Editing: {editingActivity.title_so}</h3>
                   
                   <div style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
                     <Input type="text" value={editingActivity.title_so} onChange={(e) => setEditingActivity({...editingActivity, title_so: e.target.value})} placeholder="Title Somali" />
                     <Input type="text" value={editingActivity.title_de} onChange={(e) => setEditingActivity({...editingActivity, title_de: e.target.value})} placeholder="Title German" />
                     <Input type="text" value={editingActivity.image_url || ''} onChange={(e) => setEditingActivity({...editingActivity, image_url: e.target.value})} placeholder="Image URL" />
-                    <Input type="text" value={editingActivity.audio_url || ''} onChange={(e) => setEditingActivity({...editingActivity, audio_url: e.target.value})} placeholder="Audio URL" />
-                    <textarea value={editingActivity.content_de} onChange={(e) => setEditingActivity({...editingActivity, content_de: e.target.value})} style={{ padding: '12px', borderRadius: '10px', border: '1px solid #E2E8F0', minHeight: '80px', backgroundColor: '#F8FAFC', fontSize: '15px', fontFamily: 'inherit', boxSizing: 'border-box' }} placeholder="Content German" />
+                    
+                    <div style={{ border: '2px solid #E2E8F0', padding: '15px', borderRadius: '10px', backgroundColor: '#F8FAFC' }}>
+                      <label style={{ fontWeight: 'bold', fontSize: '14px', marginBottom: '8px', display: 'block' }}>German Content (TTS):</label>
+                      <textarea value={editingActivity.content_de} onChange={(e) => setEditingActivity({...editingActivity, content_de: e.target.value})} style={{ width: '100%', padding: '10px', borderRadius: '8px', border: '1px solid #CBD5E1', minHeight: '100px', marginBottom: '10px', fontFamily: 'inherit', boxSizing: 'border-box' }} placeholder="Content German" />
+                      <Button type="button" variant="primary" onClick={() => previewTTS(editingActivity.content_de)} style={{ backgroundColor: '#1CB0F6', width: '100%' }}>
+                        🔊 Listen to German Text (TTS)
+                      </Button>
+                    </div>
+
                     <textarea value={editingActivity.content_so} onChange={(e) => setEditingActivity({...editingActivity, content_so: e.target.value})} style={{ padding: '12px', borderRadius: '10px', border: '1px solid #E2E8F0', minHeight: '80px', backgroundColor: '#F8FAFC', fontSize: '15px', fontFamily: 'inherit', boxSizing: 'border-box' }} placeholder="Content Somali" />
                     
                     <hr style={{ margin: '20px 0', border: 'none', borderTop: '1px solid #E2E8F0' }} />
@@ -764,11 +861,7 @@ export default function App() {
                         <h4 style={{ color: '#4F46E5', borderBottom: '2px solid #EEF2FF', paddingBottom: '8px', margin: '0 0 10px 0', fontSize: '14px' }}>{lesson ? lesson.title_so : lessonId}</h4>
                         <div style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
                           {lessonActs.map(act => (
-                            <div 
-                              key={act.id} 
-                              onClick={() => setEditingActivity(act)}
-                              style={{ backgroundColor: '#F8FAFC', padding: '15px', borderRadius: '10px', border: '1px solid #F1F5F9', cursor: 'pointer', display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '10px', fontSize: '14px' }}
-                            >
+                            <div key={act.id} onClick={() => setEditingActivity(act)} style={{ backgroundColor: '#F8FAFC', padding: '15px', borderRadius: '10px', border: '1px solid #F1F5F9', cursor: 'pointer', display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '10px', fontSize: '14px' }}>
                               <div>
                                 <strong style={{ textTransform: 'capitalize', color: '#0F172A' }}>{act.type.replace('_', ' ')}:</strong> <span style={{ color: '#64748B' }}>{act.title_so}</span>
                               </div>
@@ -787,29 +880,82 @@ export default function App() {
 
         {/* ARTICLES TAB */}
         {activeTab === 'articles' && (userRole === 'admin' || userRole === 'news_editor') && (
-          <div style={{ display: 'flex', flexDirection: isMobile ? 'column' : 'row', gap: '20px' }}>
-            <Card style={{ flex: 1 }}>
-              <h3 style={{ margin: '0 0 15px 0', fontSize: '17px' }}>Create Article</h3>
-              <form onSubmit={handleCreateArticle}>
-                <Input placeholder="Title (SO)" value={newArticle.title_so} onChange={(e) => setNewArticle({...newArticle, title_so: e.target.value})} required />
-                <Input placeholder="Title (DE)" value={newArticle.title_de} onChange={(e) => setNewArticle({...newArticle, title_de: e.target.value})} required />
+          <div style={{ display: 'flex', flexDirection: isMobile ? 'column' : 'row', gap: '20px', flexWrap: 'wrap' }}>
+            
+            {/* FORM: CREATE OR EDIT ARTICLE */}
+            <Card style={{ flex: 1, minWidth: isMobile ? '100%' : '300px' }}>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '15px' }}>
+                <h3 style={{ margin: 0, fontSize: '17px' }}>{editingArticle ? 'Edit Article' : 'Create Article'}</h3>
+                {editingArticle && (
+                  <Button variant="secondary" onClick={() => { setEditingArticle(null); setImageFile(null); }} style={{ padding: '6px 12px', fontSize: '12px' }}>
+                    Cancel Edit
+                  </Button>
+                )}
+              </div>
+
+              <form onSubmit={editingArticle ? handleUpdateArticle : handleCreateArticle}>
+                <Input 
+                  placeholder="Title (SO)" 
+                  value={editingArticle ? editingArticle.title_so : newArticle.title_so} 
+                  onChange={(e) => editingArticle ? setEditingArticle({...editingArticle, title_so: e.target.value}) : setNewArticle({...newArticle, title_so: e.target.value})} 
+                  required 
+                />
+                <Input 
+                  placeholder="Title (DE)" 
+                  value={editingArticle ? editingArticle.title_de : newArticle.title_de} 
+                  onChange={(e) => editingArticle ? setEditingArticle({...editingArticle, title_de: e.target.value}) : setNewArticle({...newArticle, title_de: e.target.value})} 
+                  required 
+                />
+                
+                {/* Show current image if editing */}
+                {editingArticle && editingArticle.image_url && !imageFile && (
+                  <div style={{ marginBottom: '12px', display: 'flex', alignItems: 'center', gap: '10px' }}>
+                    <img src={editingArticle.image_url} alt="Current" style={{ width: '40px', height: '40px', objectFit: 'cover', borderRadius: '6px' }} />
+                    <span style={{ fontSize: '12px', color: '#64748B' }}>Current Image (Upload new to replace)</span>
+                  </div>
+                )}
+
                 <input type="file" accept="image/*" onChange={(e) => setImageFile(e.target.files[0])} style={{ marginBottom: '12px', width: '100%', fontSize: '14px' }} />
-                <textarea placeholder="Body (SO)" value={newArticle.body_so} onChange={(e) => setNewArticle({...newArticle, body_so: e.target.value})} required style={{ width: '100%', padding: '12px', borderRadius: '10px', border: '1px solid #E2E8F0', minHeight: '120px', marginBottom: '12px', fontSize: '15px', fontFamily: 'inherit', boxSizing: 'border-box' }} />
-                <textarea placeholder="Body (DE)" value={newArticle.body_de} onChange={(e) => setNewArticle({...newArticle, body_de: e.target.value})} required style={{ width: '100%', padding: '12px', borderRadius: '10px', border: '1px solid #E2E8F0', minHeight: '120px', marginBottom: '12px', fontSize: '15px', fontFamily: 'inherit', boxSizing: 'border-box' }} />
-                <Button type="submit" variant="success" disabled={uploading} style={{ width: '100%' }}>{uploading ? 'Uploading...' : 'Publish Article'}</Button>
+                
+                <textarea 
+                  placeholder="Body (SO)" 
+                  value={editingArticle ? editingArticle.body_so : newArticle.body_so} 
+                  onChange={(e) => editingArticle ? setEditingArticle({...editingArticle, body_so: e.target.value}) : setNewArticle({...newArticle, body_so: e.target.value})} 
+                  required 
+                  style={{ width: '100%', padding: '12px', borderRadius: '10px', border: '1px solid #E2E8F0', minHeight: '120px', marginBottom: '12px', fontSize: '15px', fontFamily: 'inherit', boxSizing: 'border-box' }} 
+                />
+                
+                <textarea 
+                  placeholder="Body (DE)" 
+                  value={editingArticle ? editingArticle.body_de : newArticle.body_de} 
+                  onChange={(e) => editingArticle ? setEditingArticle({...editingArticle, body_de: e.target.value}) : setNewArticle({...newArticle, body_de: e.target.value})} 
+                  required 
+                  style={{ width: '100%', padding: '12px', borderRadius: '10px', border: '1px solid #E2E8F0', minHeight: '120px', marginBottom: '12px', fontSize: '15px', fontFamily: 'inherit', boxSizing: 'border-box' }} 
+                />
+
+                <Button type="submit" variant={editingArticle ? 'primary' : 'success'} disabled={uploading} style={{ width: '100%' }}>
+                  {uploading ? 'Processing...' : (editingArticle ? 'Save Changes' : 'Publish Article')}
+                </Button>
               </form>
             </Card>
             
-            <Card style={{ flex: 1 }}>
+            {/* LIST OF ARTICLES */}
+            <Card style={{ flex: 1, minWidth: isMobile ? '100%' : '300px' }}>
               <h3 style={{ margin: '0 0 15px 0', fontSize: '17px' }}>Your Articles ({filteredArticles.length})</h3>
               {filteredArticles.map(a => {
                 const canDelete = userRole === 'admin' || a.author_id === session?.user?.id;
                 return (
                   <div key={a.id} style={{ display: 'flex', gap: '12px', borderBottom: '1px solid #F1F5F9', paddingBottom: '15px', marginBottom: '15px', alignItems: 'center' }}>
                     {a.image_url && <img src={a.image_url} alt="cover" style={{ width: '50px', height: '50px', objectFit: 'cover', borderRadius: '8px', flexShrink: 0 }} />}
-                    <div style={{ flex: 1, minWidth: 0 }}><h4 style={{ margin: '0 0 5px 0', fontSize: '14px', wordBreak: 'break-word' }}>{a.title_so}</h4><p style={{ margin: 0, fontSize: '12px', color: '#64748B', wordBreak: 'break-word' }}>{a.title_de}</p></div>
+                    <div style={{ flex: 1, minWidth: 0 }}>
+                      <h4 style={{ margin: '0 0 5px 0', fontSize: '14px', wordBreak: 'break-word' }}>{a.title_so}</h4>
+                      <p style={{ margin: 0, fontSize: '12px', color: '#64748B', wordBreak: 'break-word' }}>{a.title_de}</p>
+                    </div>
                     {canDelete && (
-                      <Button variant="danger" onClick={async () => { if(window.confirm("Delete?")) { await supabase.from('articles').delete().eq('id', a.id); fetchArticles(); } }} style={{ padding: '6px 10px', fontSize: '12px', flexShrink: 0 }}>Del</Button>
+                      <div style={{ display: 'flex', gap: '8px', flexShrink: 0 }}>
+                        <Button variant="secondary" onClick={() => setEditingArticle(a)} style={{ padding: '6px 10px', fontSize: '12px' }}>Edit</Button>
+                        <Button variant="danger" onClick={async () => { if(window.confirm("Delete?")) { await supabase.from('articles').delete().eq('id', a.id); fetchArticles(); } }} style={{ padding: '6px 10px', fontSize: '12px' }}>Del</Button>
+                      </div>
                     )}
                   </div>
                 );
