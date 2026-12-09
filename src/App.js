@@ -107,7 +107,7 @@ export default function App() {
 
   // Lesson Form States
   const [newLesson, setNewLesson] = useState({ id: '', level: 'a1', unit: 1, title_so: '', title_de: '', grammar_notes: '', is_premium: false, author_id: '' });
-  const [vocabulary, setVocabulary] = useState([]);
+  const [vocabulary, setVocabulary] = useState([]); // <--- VOCABULARY STATE
   const [newDe, setNewDe] = useState('');
   const [newSo, setNewSo] = useState('');
 
@@ -187,8 +187,10 @@ export default function App() {
 
   async function handleEditClick(lesson) {
     setEditingLesson(lesson);
+    // Fetch vocabulary for this lesson
     const { data: vocabData } = await supabase.from('vocabulary').select('*').eq('lesson_id', lesson.id);
     if (vocabData) setVocabulary(vocabData);
+    // Fetch activities for this lesson
     const { data: actData } = await supabase.from('activities').select('*').eq('lesson_id', lesson.id);
     if (actData) setLessonActivities(actData);
     setIsLessonModalOpen(true);
@@ -210,7 +212,10 @@ export default function App() {
     if (data) { setVocabulary([...vocabulary, data[0]]); setNewDe(''); setNewSo(''); }
   }
 
-  async function handleDeleteVocab(id) { await supabase.from('vocabulary').delete().eq('id', id); setVocabulary(vocabulary.filter(v => v.id !== id)); }
+  async function handleDeleteVocab(id) { 
+    await supabase.from('vocabulary').delete().eq('id', id); 
+    setVocabulary(vocabulary.filter(v => v.id !== id)); 
+  }
 
   // --- HANDLERS: ACTIVITIES ---
   async function handleCreateActivity(e) {
@@ -349,7 +354,6 @@ export default function App() {
             <button onClick={() => supabase.auth.signOut()} style={{ padding: '8px 12px', background: '#F43F5E', color: 'white', border: 'none', borderRadius: '8px', fontSize: '12px', fontWeight: 'bold' }}>Logout</button>
           </div>
           
-          {/* NEW: MOBILE TAB BAR */}
           <div style={{ position: 'fixed', top: '60px', left: 0, right: 0, height: '50px', backgroundColor: '#1E293B', display: 'flex', alignItems: 'center', padding: '0 10px', gap: '10px', overflowX: 'auto', zIndex: 99, borderBottom: '1px solid #334155', boxSizing: 'border-box' }}>
             {visibleTabs.map(tab => (
               <button key={tab.key} onClick={() => setActiveTab(tab.key)} style={{ padding: '8px 16px', borderRadius: '20px', background: activeTab === tab.key ? '#6366F1' : 'transparent', color: activeTab === tab.key ? 'white' : '#94A3B8', border: 'none', fontWeight: 'bold', fontSize: '13px', whiteSpace: 'nowrap', cursor: 'pointer' }}>
@@ -579,6 +583,7 @@ export default function App() {
           </form>
         ) : (
           <div>
+            {/* LESSON DETAILS */}
             <div style={{ backgroundColor: '#F8FAFC', padding: '15px', borderRadius: '12px', marginBottom: '20px' }}>
               <h4 style={{ margin: '0 0 10px 0' }}>Lesson Details</h4>
               <div style={{ display: 'flex', gap: '10px', flexWrap: 'wrap' }}>
@@ -588,10 +593,30 @@ export default function App() {
               <textarea value={editingLesson.grammar_notes || ''} onChange={(e) => setEditingLesson({...editingLesson, grammar_notes: e.target.value})} style={{ width: '100%', padding: '12px', borderRadius: '10px', border: '1px solid #E2E8F0', minHeight: '60px', marginBottom: '10px', fontFamily: 'inherit' }} placeholder="Grammar Notes" />
               <Button onClick={handleSaveLesson} variant="success" style={{ width: '100%' }}>Save Lesson Details</Button>
             </div>
+
+            {/* VOCABULARY SECTION (RESTORED HERE) */}
+            <div style={{ backgroundColor: '#F8FAFC', padding: '15px', borderRadius: '12px', marginBottom: '20px' }}>
+              <h4 style={{ margin: '0 0 10px 0' }}>Vocabulary ({vocabulary.length})</h4>
+              <form onSubmit={handleAddVocab} style={{ display: 'flex', gap: '10px', marginBottom: '15px', flexWrap: 'wrap' }}>
+                <Input placeholder="German Word" value={newDe} onChange={(e) => setNewDe(e.target.value)} required style={{ flex: 1, marginBottom: 0 }} />
+                <Input placeholder="Somali Translation" value={newSo} onChange={(e) => setNewSo(e.target.value)} required style={{ flex: 1, marginBottom: 0 }} />
+                <Button type="submit" variant="primary">Add</Button>
+              </form>
+              <div style={{ maxHeight: '150px', overflowY: 'auto', backgroundColor: '#FFF', borderRadius: '8px', border: '1px solid #E2E8F0' }}>
+                {vocabulary.map(v => (
+                  <div key={v.id} style={{ display: 'flex', justifyContent: 'space-between', padding: '10px 15px', borderBottom: '1px solid #F1F5F9' }}>
+                    <span style={{ fontSize: '14px' }}><b>{v.de}</b> — {v.so}</span>
+                    <button onClick={() => handleDeleteVocab(v.id)} style={{ color: '#F43F5E', border: 'none', background: 'none', cursor: 'pointer', fontWeight: 'bold' }}>X</button>
+                  </div>
+                ))}
+                {vocabulary.length === 0 && <div style={{ padding: '15px', color: '#94A3B8', fontSize: '13px', fontStyle: 'italic', textAlign: 'center' }}>No vocabulary added yet.</div>}
+              </div>
+            </div>
             
-            <div>
+            {/* ACTIVITIES SECTION */}
+            <div style={{ backgroundColor: '#F8FAFC', padding: '15px', borderRadius: '12px' }}>
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '10px' }}>
-                <h4 style={{ margin: 0 }}>Activities for this Lesson ({lessonActivities.length})</h4>
+                <h4 style={{ margin: 0 }}>Activities ({lessonActivities.length})</h4>
                 <Button onClick={() => { setEditingActivity(null); setNewActivity({ lesson_id: editingLesson.id, type: 'reading', title_so: '', title_de: '', content_so: '', content_de: '', image_url: '' }); setActivityQuestions([]); setFillBlankQuestions([]); setIsActivityModalOpen(true); }} variant="primary" style={{ padding: '6px 12px', fontSize: '12px' }}>+ Add Activity</Button>
               </div>
               {lessonActivities.map(act => (
@@ -606,7 +631,7 @@ export default function App() {
                   </div>
                 </div>
               ))}
-              {lessonActivities.length === 0 && <p style={{ color: '#94A3B8', fontSize: '14px', fontStyle: 'italic' }}>No activities yet. Click "+ Add Activity" to create one.</p>}
+              {lessonActivities.length === 0 && <p style={{ color: '#94A3B8', fontSize: '14px', fontStyle: 'italic', textAlign: 'center' }}>No activities yet. Click "+ Add Activity" to create one.</p>}
             </div>
           </div>
         )}
