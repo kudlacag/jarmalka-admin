@@ -1,69 +1,27 @@
 import { useEffect, useState } from 'react';
-import { createClient } from '@supabase/supabase-js';
 import './App.css';
+import { supabase } from './lib/supabase';
+import { effectiveRole as computeEffectiveRole, can } from './lib/roles';
+import { Card, Input, Button, Badge, TableWrap, Modal, Pagination } from './components/ui';
+import { ToastHost } from './components/Toast';
+import OverviewPage from './pages/Overview';
+import AccessRequestsPage from './pages/AccessRequests';
+import UsersPage from './pages/Users';
+import EntitlementsPage from './pages/Entitlements';
+import DevicesPage from './pages/Devices';
+import BannersPage from './pages/Banners';
+import AuditLogsPage from './pages/AuditLogs';
+import ProductsPaymentsPage from './pages/ProductsPayments';
+import AppSettingsPage from './pages/AppSettings';
 
-const supabaseUrl = 'https://yycpkepjdgdvsixdtgth.supabase.co';
-const supabaseKey = 'sb_publishable_hpYwrAyO67bLP1-wDhK-zg_mxXebufV';
-const supabase = createClient(supabaseUrl, supabaseKey);
 
-// --- UI COMPONENTS ---
-const Card = ({ children, style }) => (
-  <div style={{ backgroundColor: '#FFF', padding: '20px', borderRadius: '16px', boxShadow: '0 4px 20px rgba(0,0,0,0.03)', border: '1px solid #F1F5F9', ...style }}>
-    {children}
-  </div>
-);
-const Input = (props) => <input {...props} style={{ width: '100%', padding: '12px 16px', borderRadius: '10px', border: '1px solid #E2E8F0', fontSize: '15px', outline: 'none', backgroundColor: '#F8FAFC', marginBottom: '10px', boxSizing: 'border-box', transition: 'border 0.2s', ...props.style }} onFocus={(e) => e.target.style.borderColor = '#6366F1'} onBlur={(e) => e.target.style.borderColor = '#E2E8F0'} />;
-const Button = ({ children, onClick, type = 'button', variant = 'primary', style }) => {
-  const base = { padding: '10px 16px', borderRadius: '10px', border: 'none', fontWeight: '700', cursor: 'pointer', fontSize: '14px', transition: 'all 0.2s' };
-  const variants = {
-    primary: { backgroundColor: '#6366F1', color: 'white' },
-    danger: { backgroundColor: '#F43F5E', color: 'white' },
-    secondary: { backgroundColor: '#F1F5F9', color: '#334155' },
-    success: { backgroundColor: '#10B981', color: 'white' }
-  };
-  return <button type={type} onClick={onClick} style={{ ...base, ...variants[variant], ...style }} onMouseOver={(e) => e.target.style.opacity = '0.9'} onMouseOut={(e) => e.target.style.opacity = '1'}>{children}</button>;
-};
-const Badge = ({ type }) => {
-  const styles = {
-    reading: { bg: '#E0F2FE', text: '#0284C7', label: 'Reading' },
-    grammar: { bg: '#F3E8FF', text: '#9333EA', label: 'Grammar' },
-    listening: { bg: '#FEF9C3', text: '#CA8A04', label: 'Listening' },
-    fill_blank: { bg: '#DCFCE7', text: '#16A34A', label: 'Fill Blank' },
-  };
-  const current = styles[type] || styles.reading;
-  return <span style={{ backgroundColor: current.bg, color: current.text, padding: '4px 10px', borderRadius: '20px', fontSize: '11px', fontWeight: '800', textTransform: 'uppercase' }}>{current.label}</span>;
-};
-const TableWrap = ({ children }) => <div style={{ overflowX: 'auto', WebkitOverflowScrolling: 'touch' }}>{children}</div>;
-const Modal = ({ isOpen, onClose, title, children, maxWidth = '700px' }) => {
-  if (!isOpen) return null;
-  return (
-    <div style={{ position: 'fixed', top: 0, left: 0, right: 0, bottom: 0, backgroundColor: 'rgba(15,23,42,0.5)', backdropFilter: 'blur(4px)', display: 'flex', justifyContent: 'center', alignItems: 'center', zIndex: 1000, padding: '20px' }}>
-      <div style={{ backgroundColor: '#FFF', borderRadius: '20px', width: '100%', maxWidth, maxHeight: '90vh', display: 'flex', flexDirection: 'column', boxShadow: '0 20px 40px rgba(0,0,0,0.2)', overflow: 'hidden' }}>
-        <div style={{ padding: '20px 24px', borderBottom: '1px solid #F1F5F9', display: 'flex', justifyContent: 'space-between', alignItems: 'center', backgroundColor: '#F8FAFC' }}>
-          <h3 style={{ margin: 0, fontSize: '20px', color: '#0F172A', fontWeight: '800' }}>{title}</h3>
-          <button onClick={onClose} style={{ background: 'none', border: 'none', fontSize: '24px', cursor: 'pointer', color: '#94A3B8' }}>✕</button>
-        </div>
-        <div style={{ padding: '24px', overflowY: 'auto', flex: 1 }}>{children}</div>
-      </div>
-    </div>
-  );
-};
-const Pagination = ({ currentPage, totalItems, itemsPerPage, onPageChange }) => {
-  const totalPages = Math.ceil(totalItems / itemsPerPage) || 1;
-  if (totalPages <= 1) return null;
-  return (
-    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginTop: '20px', paddingTop: '20px', borderTop: '1px solid #F1F5F9' }}>
-      <Button variant="secondary" onClick={() => onPageChange(currentPage - 1)} disabled={currentPage === 1} style={{ opacity: currentPage === 1 ? 0.5 : 1 }}>← Previous</Button>
-      <span style={{ fontSize: '14px', fontWeight: 'bold', color: '#64748B' }}>Page {currentPage} of {totalPages}</span>
-      <Button variant="secondary" onClick={() => onPageChange(currentPage + 1)} disabled={currentPage === totalPages} style={{ opacity: currentPage === totalPages ? 0.5 : 1 }}>Next →</Button>
-    </div>
-  );
-};
 
 export default function App() {
   const [session, setSession] = useState(null);
   const [userRole, setUserRole] = useState('user');
-  const [activeTab, setActiveTab] = useState('lessons');
+const [activeTab, setActiveTab] = useState('overview');
+const effRole = computeEffectiveRole(session, userRole);
+
   const [isMobile, setIsMobile] = useState(typeof window !== 'undefined' ? window.innerWidth < 768 : false);
 
   // Auth State
@@ -72,7 +30,7 @@ export default function App() {
   const [error, setError] = useState('');
 
   // Data States
-  const [users, setUsers] = useState([]);
+  
   const [lessons, setLessons] = useState([]);
   const [activities, setActivities] = useState([]);
   const [articles, setArticles] = useState([]);
@@ -87,11 +45,7 @@ export default function App() {
   const [activityPage, setActivityPage] = useState(1);
   const activitiesPerPage = 15;
 
-  const [userSearch, setUserSearch] = useState('');
-  const [userPage, setUserPage] = useState(0);
-  const [userTotal, setUserTotal] = useState(0);
-  const [isUsersLoading, setIsUsersLoading] = useState(false);
-  const usersPerPage = 20;
+
 
   // Modals
   const [isLessonModalOpen, setIsLessonModalOpen] = useState(false);
@@ -144,25 +98,12 @@ export default function App() {
   }
 
   useEffect(() => {
-    if (session) {
+    if (session) { 
       fetchLessons(); fetchActivities();
-      if (userRole === 'admin') fetchUsers();
-      if (userRole === 'admin' || userRole === 'news_editor') fetchArticles();
+      if (can(effRole, 'tab_articles')) fetchArticles();
     }
-  }, [session, activeTab, userRole]);
+  }, [session, activeTab, effRole]);
 
-  useEffect(() => { if (userRole === 'admin') fetchUsers(); }, [userSearch, userPage]);
-
-  // --- FETCH FUNCTIONS ---
-  async function fetchUsers() {
-    setIsUsersLoading(true);
-    const offset = userPage * usersPerPage;
-    const { data } = await supabase.rpc('get_admin_users', { search_term: userSearch, limit_val: usersPerPage, offset_val: offset });
-    if (data) setUsers(data);
-    const { data: countData } = await supabase.rpc('get_admin_users_count', { search_term: userSearch });
-    if (countData) setUserTotal(countData);
-    setIsUsersLoading(false);
-  }
   async function fetchLessons() { const { data } = await supabase.from('lessons').select('*').order('level').order('unit'); if (data) setLessons(data); }
   async function fetchActivities() { const { data } = await supabase.from('activities').select('*'); if (data) setActivities(data); }
   async function fetchArticles() { const { data } = await supabase.from('articles').select('*').order('created_at', { ascending: false }); if (data) setArticles(data); }
@@ -261,7 +202,7 @@ export default function App() {
       } else {
         alert("Error: " + error.message);
       }
-    } else {
+    } else { 
       // CREATE NEW ACTIVITY
       cleanActivity = {
         lesson_id: newActivity.lesson_id, // Use the selected lesson_id
@@ -317,10 +258,38 @@ export default function App() {
   const paginatedLessons = filteredLessons.slice((lessonPage - 1) * lessonsPerPage, lessonPage * lessonsPerPage);
   const filteredActivities = activities.filter(a => { if (!activitySearch) return true; const lowerSearch = activitySearch.toLowerCase(); return a.title_so.toLowerCase().includes(lowerSearch) || (lessons.find(l => l.id === a.lesson_id)?.title_so.toLowerCase().includes(lowerSearch)); });
   const paginatedActivities = filteredActivities.slice((activityPage - 1) * activitiesPerPage, activityPage * activitiesPerPage);
-  const filteredArticles = articles.filter(a => { if (userRole === 'admin') return true; return a.author_id === session?.user?.id; });
+  const filteredArticles = articles.filter(a => {
+  if (can(effRole, 'view_all_articles')) return true;
+  return a.author_id === session?.user?.id;
+});
 
-  const allTabs = [{ key: 'lessons', label: 'Lessons', icon: '📚', roles: ['admin', 'a1_editor'] }, { key: 'activities', label: 'Activities', icon: '✏️', roles: ['admin', 'a1_editor'] }, { key: 'articles', label: 'Articles', icon: '📰', roles: ['admin', 'news_editor'] }, { key: 'users', label: 'Users', icon: '👥', roles: ['admin'] }];
-  const visibleTabs = allTabs.filter(t => t.roles.includes(userRole));
+  const allTabs = [
+    { key: 'overview',        label: 'Overview',     icon: '📊', roles: ['super_admin', 'admin', 'finance', 'support', 'a1_editor', 'news_editor'] },
+    { key: 'access_requests', label: 'Codsiyada',    icon: '📝', roles: ['super_admin', 'admin', 'finance', 'support'] },
+    { key: 'entitlements',    label: 'Entitlements', icon: '🔑', roles: ['super_admin', 'admin', 'finance', 'support'] },
+    { key: 'devices',         label: 'Devices',      icon: '💻', roles: ['super_admin', 'admin', 'finance', 'support'] },
+    { key: 'lessons',         label: 'Lessons',      icon: '📚', roles: ['super_admin', 'admin', 'a1_editor'] },
+    { key: 'activities',      label: 'Activities',   icon: '✏️', roles: ['super_admin', 'admin', 'a1_editor'] },
+    { key: 'articles',        label: 'Articles',     icon: '📰', roles: ['super_admin', 'admin', 'news_editor'] },
+    { key: 'banners',         label: 'Banners',      icon: '🎨', roles: ['super_admin', 'admin'] },
+    { key: 'products_payments', label: 'Products & Payments', icon: '💳', roles: ['super_admin', 'admin', 'finance'] },
+    { key: 'users',           label: 'Users',        icon: '👥', roles: ['super_admin', 'admin', 'finance', 'support'] },
+    { key: 'app_settings',    label: 'App Settings', icon: '⚙️', roles: ['super_admin', 'admin'] },
+    { key: 'audit_logs',      label: 'Audit Logs',   icon: '📋', roles: ['super_admin', 'admin', 'finance'] },
+  ];
+const visibleTabs = allTabs.filter(t => t.roles.includes(effRole));
+
+if (session && visibleTabs.length === 0) {
+  return (
+    <div style={{ display: 'flex', justifyContent: 'center', alignItems: 'center', minHeight: '100vh', backgroundColor: '#0F172A', padding: '20px' }}>
+      <div style={{ background: '#1E293B', padding: '40px', borderRadius: '24px', textAlign: 'center', color: 'white', maxWidth: '400px' }}>
+        <h2 style={{ marginTop: 0 }}>No Dashboard Access</h2>
+        <p style={{ color: '#94A3B8' }}>Your account ({session.user.email}) does not have dashboard access. Contact the super admin.</p>
+        <Button onClick={() => supabase.auth.signOut()} variant="danger" style={{ width: '100%' }}>Logout</Button>
+      </div>
+    </div>
+  );
+}
 
   if (!session) {
     return (
@@ -336,23 +305,25 @@ export default function App() {
     );
   }
 
-  return (
+ return (
+  <>
+    <ToastHost />
     <div style={{ display: 'flex', minHeight: '100vh', backgroundColor: '#F8FAFC', fontFamily: 'system-ui, sans-serif' }}>
       
       {/* SIDEBAR DESKTOP */}
       {!isMobile && (
-        <div style={{ width: '260px', backgroundColor: '#0F172A', color: 'white', padding: '30px 20px', display: 'flex', flexDirection: 'column', position: 'sticky', top: 0, height: '100vh', boxSizing: 'border-box', flexShrink: 0 }}>
-          <h1 style={{ fontSize: '24px', fontWeight: '900', marginBottom: '40px', letterSpacing: '-1px', color: '#F8FAFC' }}>Jarmalka <span style={{ color: '#6366F1' }}>CMS</span></h1>
-          <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
+        <div style={{ width: '260px', backgroundColor: '#0F172A', color: 'white', padding: '24px 16px', display: 'flex', flexDirection: 'column', position: 'sticky', top: 0, height: '100vh', overflow: 'hidden', boxSizing: 'border-box', flexShrink: 0 }}>
+          <h1 style={{ fontSize: '24px', fontWeight: '900', marginBottom: '20px', letterSpacing: '-1px', color: '#F8FAFC', flexShrink: 0 }}>Jarmalka <span style={{ color: '#6366F1' }}>CMS</span></h1>
+          <div style={{ display: 'flex', flexDirection: 'column', gap: '4px', flex: 1, overflowY: 'auto', minHeight: 0, paddingRight: '4px' }}>
             {visibleTabs.map(tab => (
-              <button key={tab.key} onClick={() => setActiveTab(tab.key)} style={{ padding: '14px', borderRadius: '10px', background: activeTab === tab.key ? '#6366F1' : 'transparent', color: activeTab === tab.key ? 'white' : '#94A3B8', border: 'none', textAlign: 'left', fontWeight: '700', cursor: 'pointer', fontSize: '15px', transition: 'all 0.2s' }} onMouseOver={(e) => { if (activeTab !== tab.key) e.target.style.background = '#1E293B'; }} onMouseOut={(e) => { if (activeTab !== tab.key) e.target.style.background = 'transparent'; }}>
+              <button key={tab.key} onClick={() => setActiveTab(tab.key)} style={{ padding: '10px 14px', borderRadius: '10px', background: activeTab === tab.key ? '#6366F1' : 'transparent', color: activeTab === tab.key ? 'white' : '#94A3B8', border: 'none', textAlign: 'left', fontWeight: '700', cursor: 'pointer', fontSize: '14px', transition: 'all 0.2s', flexShrink: 0 }} onMouseOver={(e) => { if (activeTab !== tab.key) e.target.style.background = '#1E293B'; }} onMouseOut={(e) => { if (activeTab !== tab.key) e.target.style.background = 'transparent'; }}>
                 {tab.icon} {tab.label}
               </button>
             ))}
-          </div>
-          <div style={{ marginTop: 'auto', fontSize: '13px', color: '#64748B', borderTop: '1px solid #1E293B', paddingTop: '20px' }}>
-            <p style={{ wordBreak: 'break-all', marginBottom: '5px' }}>Admin: <b style={{ color: 'white' }}>{session.user.email}</b></p>
-            <p style={{ marginBottom: '15px' }}>Role: <b style={{ color: '#10B981', textTransform: 'uppercase' }}>{userRole}</b></p>
+          </div> 
+          <div style={{ flexShrink: 0, marginTop: '12px', fontSize: '13px', color: '#64748B', borderTop: '1px solid #1E293B', paddingTop: '16px' }}>
+            <p style={{ wordBreak: 'break-all', marginBottom: '5px' }}>Signed in: <b style={{ color: '#F8FAFC' }}>{session.user.email}</b></p>
+            <p style={{ marginBottom: '12px' }}>Role: <b style={{ color: '#10B981', textTransform: 'uppercase' }}>{effRole === 'super_admin' ? 'SUPER ADMIN' : userRole}</b></p>
             <Button onClick={() => supabase.auth.signOut()} variant="danger" style={{ width: '100%' }}>Logout</Button>
           </div>
         </div>
@@ -378,6 +349,30 @@ export default function App() {
       {/* MAIN CONTENT */}
       <div style={{ flex: 1, padding: isMobile ? '126px 16px 30px 16px' : '40px', overflowY: 'auto', boxSizing: 'border-box', minWidth: 0 }}>
         
+{/* OVERVIEW TAB */}
+{activeTab === 'overview' && <OverviewPage effectiveRole={effRole} />}
+
+{/* ACCESS REQUESTS TAB */}
+{activeTab === 'access_requests' && <AccessRequestsPage effectiveRole={effRole} />}
+
+{/* ENTITLEMENTS TAB */}
+{activeTab === 'entitlements' && <EntitlementsPage effectiveRole={effRole} />}
+
+{/* DEVICES TAB */}
+{activeTab === 'devices' && <DevicesPage effectiveRole={effRole} />}
+
+{/* BANNERS TAB */}
+{activeTab === 'banners' && <BannersPage effectiveRole={effRole} />}
+
+{/* PRODUCTS & PAYMENTS TAB */}
+{activeTab === 'products_payments' && <ProductsPaymentsPage effectiveRole={effRole} />}
+
+{/* APP SETTINGS TAB */}
+{activeTab === 'app_settings' && <AppSettingsPage effectiveRole={effRole} />}
+
+{/* AUDIT LOGS TAB */}
+{activeTab === 'audit_logs' && <AuditLogsPage />}
+
         {/* LESSONS TAB */}
         {activeTab === 'lessons' && (
           <div style={{ maxWidth: '1000px', margin: '0 auto' }}>
@@ -469,6 +464,7 @@ export default function App() {
           </div>
         )}
 
+     
         {/* ARTICLES TAB */}
         {activeTab === 'articles' && (
           <div style={{ maxWidth: '1000px', margin: '0 auto' }}>
@@ -481,9 +477,20 @@ export default function App() {
             </div>
             <Card>
               {filteredArticles.map(a => (
-                <div key={a.id} style={{ display: 'flex', gap: '15px', borderBottom: '1px solid #F1F5F9', paddingBottom: '15px', marginBottom: '15px', alignItems: 'center' }}>
+                <div key={a.id} style={{ display: 'flex', gap: '15px', borderBottom: '1px solid #F1F5F9', paddingBottom: '15px', marginBottom: '15px', alignItems: 'center', flexWrap: 'wrap' }}>
                   {a.image_url && <img src={a.image_url} alt="cover" style={{ width: '60px', height: '60px', objectFit: 'cover', borderRadius: '8px' }} />}
-                  <div style={{ flex: 1 }}><h4 style={{ margin: '0 0 5px 0', fontSize: '16px', color: '#1E293B' }}>{a.title_so}</h4><p style={{ margin: 0, fontSize: '13px', color: '#64748B' }}>{a.title_de}</p></div>
+                  
+                  <div style={{ flex: 1, minWidth: '200px' }}>
+                    <h4 style={{ margin: '0 0 5px 0', fontSize: '16px', color: '#1E293B' }}>{a.title_so}</h4>
+                    <p style={{ margin: 0, fontSize: '13px', color: '#64748B' }}>{a.title_de}</p>
+                  </div>
+
+                  {/* THE VIEWS COUNTER */}
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '5px', backgroundColor: '#F1F5F9', padding: '6px 12px', borderRadius: '20px', marginRight: '10px' }}>
+                    <span style={{ fontSize: '16px' }}>👁️</span>
+                    <span style={{ fontSize: '14px', fontWeight: '800', color: '#334155' }}>{a.views || 0}</span>
+                  </div>
+
                   <div style={{ display: 'flex', gap: '8px' }}>
                     <Button variant="secondary" onClick={() => { setEditingArticle(a); setImageFile(null); setIsArticleModalOpen(true); }} style={{ padding: '6px 12px', fontSize: '12px' }}>Edit</Button>
                     <Button variant="danger" onClick={() => handleDeleteArticle(a.id)} style={{ padding: '6px 12px', fontSize: '12px' }}>Delete</Button>
@@ -495,38 +502,9 @@ export default function App() {
           </div>
         )}
 
+        
         {/* USERS TAB */}
-        {activeTab === 'users' && userRole === 'admin' && (
-          <div style={{ maxWidth: '1000px', margin: '0 auto' }}>
-            <div style={{ marginBottom: '20px' }}>
-              <h2 style={{ margin: 0, fontSize: '24px', color: '#0F172A' }}>User Management</h2>
-              <p style={{ margin: '5px 0 0', color: '#64748B', fontSize: '14px' }}>Total Registered Users: <b>{userTotal}</b></p>
-            </div>
-            <Card>
-              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '20px' }}>
-                <Input placeholder="🔍 Search by email..." value={userSearch} onChange={(e) => { setUserSearch(e.target.value); setUserPage(0); }} style={{ marginBottom: 0, maxWidth: '300px' }} />
-                {isUsersLoading && <span style={{ fontSize: '14px', color: '#6366F1' }}>Loading...</span>}
-              </div>
-              <TableWrap>
-                <table style={{ width: '100%', borderCollapse: 'collapse', minWidth: '800px' }}>
-                  <thead><tr style={{ borderBottom: '2px solid #F1F5F9', textAlign: 'left' }}><th style={{ padding: '12px', fontSize: '13px', color: '#64748B' }}>Email</th><th style={{ padding: '12px', fontSize: '13px', color: '#64748B' }}>XP</th><th style={{ padding: '12px', fontSize: '13px', color: '#64748B' }}>Last Active</th><th style={{ padding: '12px', fontSize: '13px', color: '#64748B' }}>Premium</th><th style={{ padding: '12px', fontSize: '13px', color: '#64748B' }}>Role</th></tr></thead>
-                  <tbody>
-                    {users.map(u => (
-                      <tr key={u.user_id} style={{ borderBottom: '1px solid #F1F5F9' }}>
-                        <td style={{ padding: '12px', fontWeight: 'bold', fontSize: '13px', wordBreak: 'break-all' }}>{u.email}</td>
-                        <td style={{ padding: '12px', fontWeight: '900', fontSize: '13px', color: '#6366F1' }}>{u.total_xp}</td>
-                        <td style={{ padding: '12px', fontSize: '13px', color: '#64748B' }}>{u.last_active_date ? new Date(u.last_active_date).toLocaleDateString() : 'Never'}</td>
-                        <td style={{ padding: '12px' }}><Button variant={u.is_premium ? 'danger' : 'success'} onClick={async () => { await supabase.from('user_stats').update({ is_premium: !u.is_premium }).eq('user_id', u.user_id); fetchUsers(); }} style={{ padding: '4px 8px', fontSize: '11px' }}>{u.is_premium ? 'Revoke' : 'Grant'}</Button></td>
-                        <td style={{ padding: '12px' }}><select value={u.role || 'user'} onChange={async (e) => { await supabase.from('user_stats').update({ role: e.target.value }).eq('user_id', u.user_id); fetchUsers(); }} style={{ padding: '6px', borderRadius: '6px', border: '1px solid #E2E8F0', fontSize: '12px' }}><option value="user">User</option><option value="news_editor">News Editor</option><option value="a1_editor">A1 Editor</option><option value="admin">Admin</option></select></td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </TableWrap>
-              <Pagination currentPage={userPage + 1} totalItems={userTotal} itemsPerPage={usersPerPage} onPageChange={(p) => setUserPage(p - 1)} />
-            </Card>
-          </div>
-        )}
+        {activeTab === 'users' && can(effRole, 'tab_users') && <UsersPage effectiveRole={effRole} />}
       </div>
 
       {/* --- MODALS --- */}
@@ -676,5 +654,6 @@ export default function App() {
         </form>
       </Modal>
     </div>
+    </>
   );
 } 
